@@ -1,0 +1,746 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Flying Squirrel: Dragon Quest</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #333;
+            touch-action: none;
+            font-family: 'Press Start 2P', cursive;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: #000;
+        }
+
+        canvas {
+            display: block;
+            max-width: 100%;
+            max-height: 100%;
+            image-rendering: pixelated;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+        }
+
+        .ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            color: white;
+            text-shadow: 4px 4px 0px #000;
+        }
+
+        #start-screen, #game-over-screen, #win-screen {
+            background: rgba(0, 0, 0, 0.7);
+            pointer-events: auto;
+            z-index: 10;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        h1 { font-size: 2rem; color: #FFD700; margin-bottom: 20px; line-height: 1.5; }
+        p { font-size: 1rem; margin-bottom: 20px; line-height: 1.5; }
+
+        button {
+            font-family: 'Press Start 2P', cursive;
+            background: #e74c3c;
+            border: 4px solid #fff;
+            color: white;
+            padding: 15px 20px;
+            font-size: 1rem;
+            cursor: pointer;
+            text-transform: uppercase;
+            box-shadow: 4px 4px 0px #000;
+            transition: transform 0.1s;
+        }
+
+        button:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0px #000; }
+
+        #hud {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            text-align: left;
+            z-index: 5;
+            pointer-events: none;
+        }
+
+        #score-display { font-size: 1.5rem; color: white; }
+        #level-display { font-size: 0.8rem; color: #FFD700; margin-top: 5px; }
+
+        #level-popup, #ready-message, #boss-warning {
+            position: absolute;
+            width: 100%;
+            text-align: center;
+            font-size: 2rem;
+            color: #FFD700;
+            text-shadow: 4px 4px 0 #000;
+            opacity: 0;
+            transition: opacity 0.5s;
+            z-index: 8;
+            pointer-events: none;
+        }
+
+        #level-popup { top: 30%; }
+        #ready-message { top: 40%; color: #fff; font-size: 1.5rem; }
+        #boss-warning { top: 40%; color: #e74c3c; font-size: 2.5rem; animation: pulse 0.5s infinite; }
+
+        @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.1); } 100% { transform: scale(1); } }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- HUD -->
+    <div id="hud">
+        <div id="score-display">0</div>
+        <div id="level-display">LEVEL 1</div>
+    </div>
+
+    <!-- Popups -->
+    <div id="level-popup">LEVEL UP!</div>
+    <div id="ready-message">GET READY!</div>
+    <div id="boss-warning">BOSS FIGHT!</div>
+
+    <!-- Start Screen -->
+    <div id="start-screen" class="ui-layer">
+        <h1>FLYING<br>SQUIRREL</h1>
+        <p>Return home to your family.</p>
+        <p style="font-size: 0.7rem; color: #aaa;">Tap to Fly</p>
+        <button id="start-btn">PLAY</button>
+    </div>
+
+    <!-- Game Over Screen -->
+    <div id="game-over-screen" class="ui-layer hidden">
+        <h1 style="color: #e74c3c;">GAME OVER</h1>
+        <p>Score: <span id="final-score">0</span></p>
+        <p>Level: <span id="final-level">1</span></p>
+        <button id="restart-btn">TRY AGAIN</button>
+    </div>
+
+    <!-- Win Screen -->
+    <div id="win-screen" class="ui-layer hidden" style="background: rgba(0,0,0,0.4);">
+        <div style="margin-top: 300px;"> <!-- Push text down below animation -->
+            <h1 style="color: #2ecc71;">YOU WIN!</h1>
+            <p>Family Reunited!</p>
+            <p>Final Score: <span id="win-score">0</span></p>
+            <button id="play-again-btn">PLAY AGAIN</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    // UI Elements
+    const startScreen = document.getElementById('start-screen');
+    const gameOverScreen = document.getElementById('game-over-screen');
+    const winScreen = document.getElementById('win-screen');
+    const startBtn = document.getElementById('start-btn');
+    const restartBtn = document.getElementById('restart-btn');
+    const playAgainBtn = document.getElementById('play-again-btn');
+    const scoreDisplay = document.getElementById('score-display');
+    const levelDisplay = document.getElementById('level-display');
+    const finalScoreDisplay = document.getElementById('final-score');
+    const finalLevelDisplay = document.getElementById('final-level');
+    const winScoreDisplay = document.getElementById('win-score');
+    const levelPopup = document.getElementById('level-popup');
+    const readyMessage = document.getElementById('ready-message');
+    const bossWarning = document.getElementById('boss-warning');
+
+    // Game Constants
+    const GRAVITY = 0.25;
+    const JUMP = 5.5;
+    
+    // Game State
+    let gameState = 'START'; // START, PLAYING, BOSS, VICTORY, GAMEOVER
+    let frames = 0;
+    let score = 0; // Total columns passed
+    let levelScore = 0; // Columns passed in current level
+    let level = 1;
+    let gameSpeed = 3;
+    let boss;
+    let victoryAnimTime = 0;
+
+    // Decor Elements
+    let decorItems = [];
+
+    // Scaling
+    function resize() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // --- GAME OBJECTS ---
+
+    const squirrel = {
+        x: 50,
+        y: 150,
+        width: 34,
+        height: 28,
+        velocity: 0,
+        rotation: 0,
+        
+        draw: function() {
+            ctx.save();
+            ctx.translate(this.x + this.width/2, this.y + this.height/2);
+            let targetRotation = this.velocity * 0.1;
+            this.rotation = Math.max(-0.5, Math.min(0.5, targetRotation));
+            ctx.rotate(this.rotation);
+
+            // Body
+            ctx.fillStyle = '#8B4513'; ctx.fillRect(-12, -10, 24, 20);
+            // Tummy
+            ctx.fillStyle = '#D2B48C'; ctx.fillRect(-8, -4, 12, 14);
+            // Tail
+            ctx.fillStyle = '#654321'; ctx.fillRect(-20, -12, 10, 10); ctx.fillRect(-22, -18, 12, 8); ctx.fillRect(-18, -20, 8, 4);
+            // Ears
+            ctx.fillStyle = '#8B4513'; ctx.fillRect(0, -14, 4, 4); ctx.fillRect(-10, -14, 4, 4);
+            // Face
+            ctx.fillStyle = '#FFF'; ctx.fillRect(4, -8, 8, 8);
+            ctx.fillStyle = '#000'; ctx.fillRect(8, -6, 4, 4); ctx.fillRect(10, -2, 4, 2);
+            // Flaps
+            ctx.fillStyle = '#A0522D'; ctx.fillRect(-8, 8, 20, 4); 
+
+            ctx.restore();
+        },
+        
+        update: function() {
+            this.velocity += GRAVITY;
+            this.y += this.velocity;
+
+            // Collision Constraints
+            if (this.y + this.height >= canvas.height) {
+                this.y = canvas.height - this.height;
+                if(gameState !== 'VICTORY') gameOver();
+            }
+            if (this.y < 0) {
+                this.y = 0;
+                this.velocity = 0;
+            }
+        },
+        
+        flap: function() {
+            this.velocity = -JUMP;
+        }
+    };
+
+    const columns = {
+        list: [],
+        width: 60,
+        gap: 170,
+        dx: 3,
+        distance: 280,
+        
+        draw: function() {
+            this.list.forEach(col => {
+                ctx.fillStyle = '#8e44ad';
+                ctx.fillRect(col.x, 0, this.width, col.top);
+                ctx.fillRect(col.x, canvas.height - col.bottom, this.width, col.bottom);
+                
+                // Details
+                ctx.fillStyle = '#9b59b6';
+                ctx.fillRect(col.x + 4, 0, 8, col.top);
+                ctx.fillRect(col.x + 4, canvas.height - col.bottom, 8, col.bottom);
+                ctx.fillStyle = '#5b2c6f';
+                ctx.fillRect(col.x - 4, col.top - 20, this.width + 8, 20);
+                ctx.fillRect(col.x - 4, canvas.height - col.bottom, this.width + 8, 20);
+            });
+        },
+        
+        update: function() {
+            if (gameState === 'BOSS') {
+                // Move existing off screen, don't spawn new ones
+                this.list.forEach(col => col.x -= (this.dx * (1 + level*0.1)));
+                this.list = this.list.filter(c => c.x > -this.width);
+                return;
+            }
+
+            const speedModifier = 1 + (level * 0.1); 
+            
+            // Spawn logic
+            if (frames > 200 && frames % Math.floor(this.distance / speedModifier) === 0) {
+                let minHeight = 50;
+                let availableHeight = canvas.height - this.gap - (minHeight * 2);
+                let topHeight = Math.floor(Math.random() * availableHeight + minHeight);
+                
+                this.list.push({
+                    x: canvas.width,
+                    top: topHeight,
+                    bottom: canvas.height - (topHeight + this.gap),
+                    passed: false
+                });
+            }
+
+            this.list.forEach(col => {
+                col.x -= (this.dx * speedModifier);
+
+                // Collision
+                if (squirrel.x < col.x + this.width &&
+                    squirrel.x + squirrel.width > col.x &&
+                    (squirrel.y < col.top || squirrel.y + squirrel.height > canvas.height - col.bottom)) {
+                    gameOver();
+                }
+
+                // Score
+                if (col.x + this.width < squirrel.x && !col.passed) {
+                    score++;
+                    levelScore++;
+                    scoreDisplay.innerText = score;
+                    col.passed = true;
+                    checkLevelProgress();
+                }
+            });
+
+            if (this.list.length && this.list[0].x < -this.width) {
+                this.list.shift();
+            }
+        },
+
+        reset: function() { this.list = []; }
+    };
+
+    // --- BOSS LOGIC ---
+
+    class DragonBoss {
+        constructor() {
+            this.x = canvas.width + 100;
+            this.y = canvas.height / 2;
+            this.targetX = canvas.width - 150;
+            this.width = 80;
+            this.height = 80;
+            this.flames = [];
+            this.flameTimer = 0;
+            this.flamesDodged = 0;
+            this.state = 'entering'; // entering, fighting, defeated
+            this.dy = 2;
+        }
+
+        update() {
+            if (this.state === 'entering') {
+                if (this.x > this.targetX) {
+                    this.x -= 2;
+                } else {
+                    this.state = 'fighting';
+                }
+            } else if (this.state === 'fighting') {
+                // Float up and down
+                this.y += this.dy;
+                if (this.y < 50 || this.y > canvas.height - 150) this.dy *= -1;
+
+                // Shoot flame
+                this.flameTimer++;
+                if (this.flameTimer > 120) { // Every ~2 seconds
+                    this.shootFlame();
+                    this.flameTimer = 0;
+                }
+            }
+
+            // Update Flames
+            this.flames.forEach((f, index) => {
+                f.x -= 7; // Fast flame
+                
+                // Collision with Squirrel
+                // Simple box collision
+                if (squirrel.x < f.x + f.size &&
+                    squirrel.x + squirrel.width > f.x &&
+                    squirrel.y < f.y + f.size &&
+                    squirrel.y + squirrel.height > f.y) {
+                    gameOver();
+                }
+
+                // Dodged
+                if (f.x + f.size < squirrel.x && !f.passed) {
+                    f.passed = true;
+                    this.flamesDodged++;
+                    // Optional visual feedback for dodge
+                    if (this.flamesDodged >= 5) {
+                        this.state = 'defeated';
+                        startVictory();
+                    }
+                }
+            });
+            
+            // Clean up flames
+            this.flames = this.flames.filter(f => f.x > -50);
+        }
+
+        shootFlame() {
+            this.flames.push({
+                x: this.x,
+                y: this.y + 20, // Mouth position offset
+                size: 30,
+                passed: false
+            });
+        }
+
+        draw() {
+            if (this.state === 'defeated') return;
+
+            // Draw Flames
+            this.flames.forEach(f => {
+                ctx.fillStyle = '#F1C40F'; // Yellow core
+                ctx.beginPath();
+                ctx.arc(f.x, f.y, f.size/2, 0, Math.PI*2);
+                ctx.fill();
+                ctx.fillStyle = '#E67E22'; // Orange outline
+                ctx.beginPath();
+                ctx.arc(f.x, f.y, f.size/2 - 5, 0, Math.PI*2);
+                ctx.fill();
+            });
+
+            // Draw Dragon (Pixel Art style)
+            ctx.save();
+            ctx.translate(this.x, this.y);
+            
+            // Body
+            ctx.fillStyle = '#C0392B'; // Red
+            ctx.fillRect(0, 0, this.width, this.height);
+            
+            // Wings
+            ctx.fillStyle = '#922B21';
+            ctx.beginPath();
+            ctx.moveTo(20, 20);
+            ctx.lineTo(-40, -20);
+            ctx.lineTo(20, 0);
+            ctx.fill();
+
+            // Head/Snout
+            ctx.fillStyle = '#C0392B';
+            ctx.fillRect(-30, 0, 40, 40);
+
+            // Eye
+            ctx.fillStyle = '#F4D03F';
+            ctx.fillRect(-10, 10, 10, 10);
+            ctx.fillStyle = '#000';
+            ctx.fillRect(-5, 12, 4, 4);
+
+            // Mouth
+            if (this.flameTimer > 100) {
+                 // Open mouth warning
+                 ctx.fillStyle = '#000';
+                 ctx.fillRect(-30, 25, 20, 10);
+            }
+
+            ctx.restore();
+        }
+    }
+
+    // --- LEVEL SYSTEM ---
+
+    // Levels 1-3: 5 cols, 4-6: 10 cols, 7-9: 15 cols, 10: 20 cols
+    const levelConfigs = [
+        { id: 1, name: "Sky", bg: "#87CEEB", type: "clouds", goal: 5 },
+        { id: 2, name: "Underground Caves", bg: "#4a4a4a", type: "rocks", goal: 5 },
+        { id: 3, name: "Deep Caverns", bg: "#2c3e50", type: "rocks_dark", goal: 5 }, 
+        { id: 4, name: "Lava Caves", bg: "#581818", type: "lava", goal: 10 },
+        { id: 5, name: "Volcano Edge", bg: "#7f8c8d", type: "ash", goal: 10 }, 
+        { id: 6, name: "Desert Sand", bg: "#f1c40f", type: "cactus", goal: 10 },
+        { id: 7, name: "Underwater", bg: "#1abc9c", type: "seaweed", goal: 15 },
+        { id: 8, name: "Ice Mountain", bg: "#aed6f1", type: "snow", goal: 15 },
+        { id: 9, name: "Rainforest", bg: "#27ae60", type: "trees", goal: 15 },
+        { id: 10, name: "City & Dragon", bg: "#2c3e50", type: "buildings", goal: 20 }
+    ];
+
+    function checkLevelProgress() {
+        const config = levelConfigs[level-1];
+        
+        if (levelScore >= config.goal) {
+            if (level === 10) {
+                if (gameState !== 'BOSS') {
+                    startBossFight();
+                }
+            } else {
+                levelUp();
+            }
+        }
+    }
+
+    function levelUp() {
+        level++;
+        levelScore = 0;
+        levelDisplay.innerText = `${levelConfigs[level-1].name} (Lvl ${level})`;
+        showLevelPopup();
+        generateDecor();
+    }
+
+    function startBossFight() {
+        gameState = 'BOSS';
+        bossWarning.style.opacity = "1";
+        setTimeout(() => { bossWarning.style.opacity = "0"; }, 3000);
+        boss = new DragonBoss();
+    }
+
+    // --- VICTORY ANIMATION ---
+
+    function startVictory() {
+        gameState = 'VICTORY';
+        victoryAnimTime = 0;
+        winScoreDisplay.innerText = score + 1000; // Bonus points for boss
+        
+        // Setup initial position for animation
+        squirrel.x = 100;
+        squirrel.y = canvas.height - 50;
+        squirrel.rotation = 0;
+        squirrel.velocity = 0;
+    }
+
+    function drawVictoryScene() {
+        victoryAnimTime++;
+
+        // Draw Sky
+        ctx.fillStyle = "#87CEEB";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        
+        // Draw Grass
+        ctx.fillStyle = "#2ecc71";
+        ctx.fillRect(0, canvas.height - 40, canvas.width, 40);
+
+        // Draw Big Tree
+        ctx.fillStyle = "#5d4037";
+        ctx.fillRect(200, 100, 100, canvas.height); // Trunk
+        // Branch
+        ctx.fillRect(300, 200, 200, 20);
+
+        // Leaves
+        ctx.fillStyle = "#27ae60";
+        ctx.beginPath();
+        ctx.arc(250, 100, 150, 0, Math.PI*2);
+        ctx.fill();
+
+        // Family (Wife and Kid) on branch
+        ctx.fillStyle = "#D2B48C"; // Wife
+        ctx.fillRect(350, 175, 24, 25);
+        ctx.fillStyle = "#E59866"; // Kid
+        ctx.fillRect(400, 185, 15, 15);
+
+        // Animate Hero Squirrel
+        if (victoryAnimTime < 100) {
+            // Running to tree
+            squirrel.x += 1;
+            // Hop effect
+            squirrel.y = canvas.height - 50 - Math.abs(Math.sin(victoryAnimTime * 0.2) * 10);
+            
+            // Draw Hero
+            ctx.fillStyle = '#8B4513';
+            ctx.fillRect(squirrel.x, squirrel.y, 30, 30);
+        } else if (victoryAnimTime < 250) {
+            // Climbing Tree
+            squirrel.x = 180; // On trunk
+            squirrel.y -= 1.5;
+            
+            ctx.fillStyle = '#8B4513';
+            ctx.fillRect(squirrel.x, squirrel.y, 30, 30);
+        } else if (victoryAnimTime < 350) {
+            // Moving onto branch
+            squirrel.x += 1;
+            squirrel.y = 175;
+            ctx.fillStyle = '#8B4513';
+            ctx.fillRect(squirrel.x, squirrel.y, 30, 30);
+        } else {
+            // Reunited - Show Hearts
+            ctx.fillStyle = '#8B4513';
+            ctx.fillRect(squirrel.x, squirrel.y, 30, 30);
+            
+            ctx.fillStyle = "red";
+            ctx.font = "20px Arial";
+            ctx.fillText("♥", 360, 160);
+            ctx.fillText("♥", 410, 170);
+            ctx.fillText("♥", squirrel.x + 10, 160);
+
+            // Handing Nut (Yellow dot)
+            ctx.fillStyle = "#F1C40F";
+            ctx.beginPath();
+            ctx.arc(320, 190, 5, 0, Math.PI*2);
+            ctx.fill();
+
+            // Show UI
+            winScreen.classList.remove('hidden');
+        }
+    }
+
+    // --- UTILS & LOOP ---
+
+    function showLevelPopup() {
+        levelPopup.innerText = `LEVEL ${level}: ${levelConfigs[level-1].name}`;
+        levelPopup.style.opacity = "1";
+        setTimeout(() => { levelPopup.style.opacity = "0"; }, 2000);
+    }
+    
+    function showReadyMessage() {
+        readyMessage.style.opacity = "1";
+        setTimeout(() => { readyMessage.style.opacity = "0"; }, 2500);
+    }
+
+    function generateDecor() {
+        decorItems = [];
+        const type = levelConfigs[level-1].type;
+        for(let i=0; i<15; i++) {
+            decorItems.push({
+                x: Math.random() * canvas.width,
+                y: Math.random() * canvas.height,
+                size: Math.random() * 30 + 10,
+                speed: Math.random() * 1 + 0.2,
+                type: type
+            });
+        }
+    }
+
+    function drawBackground() {
+        const config = levelConfigs[level-1];
+        ctx.fillStyle = config.bg;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        decorItems.forEach(item => {
+            item.x -= item.speed;
+            if(item.x + item.size < 0) item.x = canvas.width + Math.random() * 100;
+
+            if (config.type === "clouds") {
+                ctx.fillStyle = "rgba(255, 255, 255, 0.6)";
+                ctx.fillRect(item.x, item.y, item.size * 2, item.size);
+            } else if (config.type === "rocks" || config.type === "rocks_dark") {
+                ctx.fillStyle = "rgba(0,0,0,0.3)";
+                if (item.y < canvas.height / 2) {
+                    ctx.beginPath();
+                    ctx.moveTo(item.x, 0);
+                    ctx.lineTo(item.x + item.size/2, item.size * 2);
+                    ctx.lineTo(item.x + item.size, 0);
+                    ctx.fill();
+                }
+            } else if (config.type === "lava") {
+                ctx.fillStyle = "rgba(231, 76, 60, 0.5)";
+                item.x += item.speed; item.y -= item.speed * 2; if(item.y < 0) item.y = canvas.height;
+                ctx.beginPath(); ctx.arc(item.x, item.y, item.size/2, 0, Math.PI*2); ctx.fill();
+            } else if (config.type === "seaweed") {
+                ctx.fillStyle = "rgba(46, 204, 113, 0.4)";
+                let h = item.size * 4; ctx.fillRect(item.x, canvas.height - h, 10, h);
+            } else if (config.type === "snow") {
+                ctx.fillStyle = "#fff";
+                item.x -= item.speed * 2; item.y += item.speed; if(item.y > canvas.height) item.y = -10;
+                ctx.fillRect(item.x, item.y, 4, 4);
+            } else if (config.type === "buildings") {
+                ctx.fillStyle = "#1a252f";
+                let h = item.size * 5; if (item.y < 100) item.y = 300;
+                ctx.fillRect(item.x, canvas.height - h, item.size * 2, h);
+                ctx.fillStyle = "yellow";
+                if(Math.random() > 0.95) ctx.fillRect(item.x + 5, canvas.height - h + 10, 4, 4);
+            } else if (config.type === "trees" || config.type === "cactus") {
+                 ctx.fillStyle = config.type === "trees" ? "#145a32" : "#d35400";
+                 let h = item.size * 3; ctx.fillRect(item.x, canvas.height - h, item.size, h);
+            } else if (config.type === "ash") {
+                ctx.fillStyle = "#555"; item.x -= item.speed; item.y += item.speed/2; if(item.y > canvas.height) item.y = 0;
+                ctx.fillRect(item.x, item.y, 3, 3);
+            }
+        });
+    }
+
+    // Input Handling
+    function inputAction(e) {
+        if(e.type === 'touchstart' || e.type === 'mousedown') {
+            if(e.target.tagName === 'CANVAS') e.preventDefault();
+        }
+        
+        if (gameState === 'PLAYING' || gameState === 'BOSS') {
+            squirrel.flap();
+        }
+    }
+
+    window.addEventListener('keydown', (e) => { if (e.code === 'Space') inputAction(e); });
+    window.addEventListener('touchstart', inputAction, {passive: false});
+    window.addEventListener('mousedown', inputAction);
+
+    // Main Loop
+    function loop() {
+        if (gameState === 'GAMEOVER') return;
+
+        if (gameState === 'VICTORY') {
+            drawVictoryScene();
+            requestAnimationFrame(loop);
+            return;
+        }
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        drawBackground();
+
+        columns.update();
+        columns.draw();
+
+        if (gameState === 'BOSS') {
+            boss.update();
+            boss.draw();
+        }
+
+        squirrel.update();
+        squirrel.draw();
+
+        frames++;
+        requestAnimationFrame(loop);
+    }
+
+    function startGame() {
+        startScreen.classList.add('hidden');
+        gameOverScreen.classList.add('hidden');
+        winScreen.classList.add('hidden');
+        
+        squirrel.y = 150;
+        squirrel.velocity = 0;
+        columns.reset();
+        score = 0;
+        levelScore = 0;
+        frames = 0;
+        level = 1;
+        levelDisplay.innerText = "Level 1: Sky";
+        scoreDisplay.innerText = 0;
+        
+        generateDecor();
+        showReadyMessage();
+        
+        gameState = 'PLAYING';
+        loop();
+    }
+
+    function gameOver() {
+        gameState = 'GAMEOVER';
+        finalScoreDisplay.innerText = score;
+        finalLevelDisplay.innerText = level;
+        gameOverScreen.classList.remove('hidden');
+    }
+
+    startBtn.addEventListener('click', startGame);
+    restartBtn.addEventListener('click', startGame);
+    playAgainBtn.addEventListener('click', startGame);
+
+    generateDecor();
+
+</script>
+</body>
+</html>
+
+
